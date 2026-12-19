@@ -30,11 +30,11 @@ nav button{font:inherit;font-size:16px;color:var(--soft);background:#e9dbb9;bord
 nav button[aria-selected=true]{background:var(--ink);color:#f8efd9;border-color:var(--ink)}
 nav small{font-size:13px;opacity:.8;margin-left:3px}
 form.add{background:var(--card);border:1px solid var(--line);box-shadow:0 2px 0 #dccba3,0 8px 20px -14px #5a4420;border-radius:4px 18px 4px 18px;padding:12px 14px;margin:16px 0}
-input[type=text],textarea,input[type=date]{font:inherit;color:var(--ink);background:transparent;border:0;border-bottom:1.5px solid var(--line);width:100%;padding:6px 2px;border-radius:0;outline:0;min-height:40px}
+input[type=text],textarea,input[type=date],input[type=time]{font:inherit;color:var(--ink);background:transparent;border:0;border-bottom:1.5px solid var(--line);width:100%;padding:6px 2px;border-radius:0;outline:0;min-height:40px}
 input:focus,textarea:focus{border-bottom-color:var(--ink)}
 textarea{resize:vertical}
 .opts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
-.opts input[type=date]{width:auto;flex:1;min-width:140px;font-size:15px}
+.opts input[type=date],.opts input[type=time]{width:auto;flex:1;min-width:140px;font-size:15px}
 .when{flex:1;display:flex;align-items:center;gap:6px;font-size:15px;color:var(--soft);min-width:180px}
 .chip{position:relative}
 .chip input{position:absolute;opacity:0;pointer-events:none}
@@ -97,6 +97,7 @@ dialog p{font-size:15px;color:var(--soft);margin-bottom:12px}
  <input type="text" id="title" placeholder="কী কাজ করতে চান?" aria-label="নতুন কাজ" enterkeyhint="done">
  <div class="opts">
   <label class="when">তারিখ <input type="date" id="date"></label>
+  <label class="when">সময় <input type="time" id="time"></label>
   <label class="chip"><input type="checkbox" id="urgent"><span>জরুরি</span></label>
   <label class="chip daily"><input type="checkbox" id="daily"><span>প্রতিদিন</span></label>
   <button class="btn">যোগ করুন</button>
@@ -114,6 +115,7 @@ dialog p{font-size:15px;color:var(--soft);margin-bottom:12px}
  <textarea id="eTitle" rows="3" aria-label="লেখা"></textarea>
  <div class="opts" id="eOpts">
   <input type="date" id="eDate" aria-label="তারিখ">
+  <input type="time" id="eTime" aria-label="সময়">
   <label class="chip"><input type="checkbox" id="eUrgent"><span>জরুরি</span></label>
   <label class="chip daily"><input type="checkbox" id="eDaily"><span>প্রতিদিন</span></label>
  </div>
@@ -142,7 +144,7 @@ const isStr=v=>typeof v==='string';
 const isDay=v=>isStr(v)&&/^\d{4}-\d{2}-\d{2}$/.test(v);
 function clean(d){
   const tasks=(Array.isArray(d&&d.tasks)?d.tasks:[]).filter(t=>t&&isStr(t.id)&&isStr(t.title)).map(t=>({
-    id:t.id,title:t.title,date:isDay(t.date)?t.date:'',urgent:!!t.urgent,daily:!!t.daily,
+    id:t.id,title:t.title,date:isDay(t.date)?t.date:'',time:isStr(t.time)&&/^\d{2}:\d{2}$/.test(t.time)?t.time:'',urgent:!!t.urgent,daily:!!t.daily,
     created:isDay(t.created)?t.created:day(),doneAt:isDay(t.doneAt)?t.doneAt:'',
     doneDays:(Array.isArray(t.doneDays)?t.doneDays:[]).filter(isDay)}));
   const ideas=(Array.isArray(d&&d.ideas)?d.ideas:[]).filter(i=>i&&isStr(i.id)&&isStr(i.title)).map(i=>({id:i.id,title:i.title,created:isDay(i.created)?i.created:day()}));
@@ -191,6 +193,11 @@ let timer;function toast(m){const e=$('toast');e.textContent=m;e.classList.add('
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
 const TICK='<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="1.6" d="M17 4.5C8 3.500 3.500 10 4.500 17.500S11 28.500 18 27s10-7 9-13.500C26 8 21 5 14.500 5.500"/><path class="mark" d="M9 15.500l6 6.500C19 14 23 9 30 3.500"/></svg>';
 
+function bnTime(v){
+  const h=parseInt(v.slice(0,2),10), m=v.slice(3,5);
+  const per=h>=4&&h<6?'ভোর':h>=6&&h<12?'সকাল':h>=12&&h<16?'দুপুর':h>=16&&h<18?'বিকাল':h>=18&&h<20?'সন্ধ্যা':'রাত';
+  return `${per} ${num(h%12||12)}:${num(m)}`;
+}
 function taskRow(t,done,when){
   const li=el('li',done?'done':'');
   const b=el('button','tick');b.type='button';b.innerHTML=TICK;
@@ -207,12 +214,13 @@ function taskRow(t,done,when){
   body.append(el('span','title',t.title));
   const meta=[];
   if(t.daily)meta.push('প্রতিদিনের রুটিন');else if(t.date)meta.push(nice(t.date));
+  if(t.time)meta.push(bnTime(t.time));
   if(meta.length)body.append(el('span','meta',meta.join(' · ')));
   li.append(b,body);
   if(t.urgent)li.append(el('span','seal','জরুরি'));
   return li;
 }
-const order=(a,b)=>(b.urgent-a.urgent)||((a.date||'9999').localeCompare(b.date||'9999'))||a.id.localeCompare(b.id);
+const order=(a,b)=>(b.urgent-a.urgent)||((a.date||'9999').localeCompare(b.date||'9999'))||((a.time||'99:99').localeCompare(b.time||'99:99'))||a.id.localeCompare(b.id);
 function group(box,head,items,cls){
   if(!items.length)return;
   box.append(el('h2',cls||'',head));const u=el('ul');items.forEach(i=>u.append(i));box.append(u);
@@ -283,7 +291,7 @@ $('addForm').onsubmit=e=>{
   e.preventDefault();const title=$('title').value.trim();
   if(!title){$('title').focus();toast('আগে কাজটি লিখুন');return}
   const daily=$('daily').checked;
-  data.tasks.push({id:uid(),title,date:daily?'':$('date').value,urgent:$('urgent').checked,daily,created:day(),doneAt:'',doneDays:[]});
+  data.tasks.push({id:uid(),title,date:daily?'':$('date').value,time:$('time').value,urgent:$('urgent').checked,daily,created:day(),doneAt:'',doneDays:[]});
   persist();e.target.reset();render();toast('যোগ হলো');
 };
 $('ideaForm').onsubmit=e=>{
@@ -294,7 +302,7 @@ $('ideaForm').onsubmit=e=>{
 function openEdit(item,isIdea){
   editing={item,isIdea};$('editHead').textContent=isIdea?'আইডিয়া':'কাজ সম্পাদনা';
   $('eTitle').value=item.title;$('eOpts').hidden=isIdea;
-  if(!isIdea){$('eDate').value=item.date;$('eUrgent').checked=item.urgent;$('eDaily').checked=item.daily}
+  if(!isIdea){$('eDate').value=item.date;$('eTime').value=item.time||'';$('eUrgent').checked=item.urgent;$('eDaily').checked=item.daily}
   $('del').textContent='মুছুন';$('edit').returnValue='';$('edit').showModal();
 }
 $('edit').addEventListener('close',()=>{
@@ -305,7 +313,7 @@ $('edit').addEventListener('close',()=>{
     const daily=$('eDaily').checked;
     if(item.daily&&!daily){item.doneAt=item.doneDays.includes(day())?day():''}
     if(!item.daily&&daily&&item.doneAt){item.doneDays=[...new Set([...item.doneDays,item.doneAt])];item.doneAt=''}
-    item.daily=daily;item.date=daily?'':$('eDate').value;item.urgent=$('eUrgent').checked;
+    item.daily=daily;item.date=daily?'':$('eDate').value;item.time=$('eTime').value;item.urgent=$('eUrgent').checked;
   }
   persist();render();
 });
